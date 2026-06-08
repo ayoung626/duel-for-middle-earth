@@ -8,7 +8,7 @@ const GameClient = Client({
   game: DuelForMiddleEarth,
   board: GameBoard,
   numPlayers: 2,
-  debug: true,
+  debug: false,
 });
 
 export default GameClient;
