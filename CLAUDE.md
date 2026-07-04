@@ -36,4 +36,5 @@ The `.claude/launch.json` is configured for `preview_start` — use it to open a
 - Game state is immutable inside moves; use Immer-style mutations (boardgame.io wraps with Immer under the hood).
 - `INVALID_MOVE` (imported from `boardgame.io/core`) is the correct way to reject a move.
 - Setting `debug: false` in `GameClient.tsx` hides the built-in debug sidebar. Set it to `true` temporarily to inspect live game state / trigger moves manually.
-- Player `0` = Fellowship (gold), Player `1` = Sauron (red).
+- Player `0` = Sauron (red, moves first, starts with 2 coins); Player `1` = Fellowship (gold, starts with 3 coins).
+- Extra turns never stack: multiple extra-turn triggers in the same turn grant a single extra turn (`G.extraTurn` is intentionally a boolean).

@@ -40,6 +40,7 @@ interface GameBoardProps {
   ctx: any;
   moves: any;
   playerID: string | null;
+  undo: () => void;
 }
 
 const getCardColorClass = (type: string) => {
@@ -122,7 +123,7 @@ const getBonusIcon = (space: number) => {
    return null;
 };
 
-export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves }) => {
+export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves, undo }) => {
   const currentPlayerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
   const enemySide = currentPlayerSide === 'FELLOWSHIP' ? 'SAURON' : 'FELLOWSHIP';
 
@@ -433,12 +434,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves }) => {
                    {isPendingLandmarkRemoval && `DESTROY ENEMY LANDMARK`}
               </h2>
               <p className="text-[7px] uppercase font-bold text-red-100 opacity-80 mt-0.5">Click the map to execute actions</p>
-              <button 
-                onClick={(e) => { e.stopPropagation(); moves.skipPendingActions(); }} 
-                className="mt-2 bg-white/20 hover:bg-white/30 text-white text-[7px] px-3 py-1 rounded-full pointer-events-auto font-black uppercase tracking-tighter"
-              >
-                  Skip Actions
-              </button>
+              <div className="mt-2 flex gap-2">
+                <button
+                  onClick={(e) => { e.stopPropagation(); undo(); }}
+                  className="bg-white/20 hover:bg-white/30 text-white text-[7px] px-3 py-1 rounded-full pointer-events-auto font-black uppercase tracking-tighter"
+                >
+                    Undo
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); moves.skipPendingActions(); }}
+                  className="bg-white/20 hover:bg-white/30 text-white text-[7px] px-3 py-1 rounded-full pointer-events-auto font-black uppercase tracking-tighter"
+                >
+                    Skip Actions
+                </button>
+              </div>
           </div>
         )}
 
@@ -634,11 +643,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves }) => {
                 <div>
                    <h2 className="text-xl font-black mb-6 uppercase tracking-widest">Grey Havens: Choose a Race</h2>
                    <div className="grid grid-cols-3 gap-3">
-                      {(['DWARF', 'ELF', 'HOBBIT', 'HUMAN', 'ENT', 'WIZARD'] as RaceSymbol[]).map(r => (
-                        <button key={r} onClick={() => moves.greyHavensChooseRace(r)} className="bg-stone-900 border border-stone-700 p-4 rounded-xl font-bold hover:bg-stone-700 transition-all uppercase tracking-widest text-xs flex flex-col items-center gap-2">
-                           {getRaceIcon(r, 24, "text-stone-300")} {r}
-                        </button>
-                      ))}
+                      {(['DWARF', 'ELF', 'HOBBIT', 'HUMAN', 'ENT', 'WIZARD'] as RaceSymbol[]).map(r => {
+                        const isEmpty = (G.raceTiles[r]?.length ?? 0) === 0;
+                        return (
+                          <button key={r} disabled={isEmpty} onClick={() => moves.greyHavensChooseRace(r)} className={clsx(
+                            "bg-stone-900 border border-stone-700 p-4 rounded-xl font-bold transition-all uppercase tracking-widest text-xs flex flex-col items-center gap-2",
+                            isEmpty ? "opacity-30 cursor-not-allowed" : "hover:bg-stone-700"
+                          )}>
+                             {getRaceIcon(r, 24, "text-stone-300")} {r}
+                          </button>
+                        );
+                      })}
                    </div>
                 </div>
               )}
@@ -720,7 +735,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves }) => {
                       </button>
                       <button onClick={() => moves.entChoice('STEAL')} className="bg-stone-900 border-2 border-yellow-900 hover:border-yellow-500 p-6 rounded-2xl flex flex-col items-center gap-2 transition-all">
                          <Coins size={32} className="text-yellow-500" />
-                         <span className="font-black text-xs uppercase tracking-widest text-yellow-200">Steal 1 Coin</span>
+                         <span className="font-black text-xs uppercase tracking-widest text-yellow-200">Remove 1 Enemy Coin</span>
                       </button>
                       <button onClick={() => moves.entChoice('MOVE')} className="bg-stone-900 border-2 border-blue-900 hover:border-blue-500 p-6 rounded-2xl flex flex-col items-center gap-2 transition-all">
                          <ArrowRight size={32} className="text-blue-500" />
@@ -729,6 +744,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves }) => {
                    </div>
                 </div>
               )}
+              <button
+                onClick={() => undo()}
+                className="mt-6 text-[9px] uppercase font-black tracking-widest text-stone-400 hover:text-white bg-stone-900 border border-stone-700 px-4 py-2 rounded-full transition-all"
+              >
+                Undo Last Move
+              </button>
            </div>
         </div>
       )}
@@ -824,6 +845,12 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves }) => {
                  </button>
                ))}
              </div>
+             <button
+               onClick={() => undo()}
+               className="mt-6 text-[9px] uppercase font-black tracking-widest text-stone-400 hover:text-white bg-stone-900 border border-stone-700 px-4 py-2 rounded-full transition-all"
+             >
+               Undo Last Move
+             </button>
            </div>
          </div>
        )}
@@ -834,9 +861,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves }) => {
             <div className="text-center">
                <div className={clsx(
                  "text-6xl font-black mb-4 uppercase tracking-widest",
-                 ctx.gameover.winner === 'FELLOWSHIP' ? "text-yellow-500" : "text-red-500"
+                 ctx.gameover.winner === 'FELLOWSHIP' ? "text-yellow-500" : ctx.gameover.winner === 'SAURON' ? "text-red-500" : "text-stone-300"
                )}>
-                 {ctx.gameover.winner} Wins!
+                 {ctx.gameover.winner === 'TIE' ? "It's a Tie!" : `${ctx.gameover.winner} Wins!`}
                </div>
                <div className="text-xl text-stone-300 mb-8">{ctx.gameover.reason}</div>
                <div className="text-sm text-stone-500">Game Over</div>

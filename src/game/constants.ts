@@ -14,7 +14,7 @@ export const RACE_TILES: Record<string, RaceTile[]> = {
   ENT: [
     { id: 't-ent-1', race: 'ENT', name: 'Awakening', description: 'Grant an extra turn immediately.', effectType: 'IMMEDIATE' },
     { id: 't-ent-2', race: 'ENT', name: 'Rage', description: 'Remove one enemy fortress from the map.', effectType: 'IMMEDIATE' },
-    { id: 't-ent-3', race: 'ENT', name: 'Conclave', description: 'Choose 3 times: Kill 1, Steal 1 Coin, or 1 Movement.', effectType: 'IMMEDIATE' },
+    { id: 't-ent-3', race: 'ENT', name: 'Conclave', description: 'Choose 3 times: Kill 1, Remove 1 Enemy Coin, or 1 Movement.', effectType: 'IMMEDIATE' },
   ],
   WIZARD: [
     { id: 't-wiz-1', race: 'WIZARD', name: 'Guidance', description: 'Move 2 spaces on the Ring Track.', effectType: 'IMMEDIATE' },
@@ -97,10 +97,10 @@ export const CHAPTER_2_CARDS: Card[] = [
 
 export const CHAPTER_3_CARDS: Card[] = [
   { id: 'c3-1', name: 'Move 3', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['COURAGE', 'COURAGE', 'LEADERSHIP', 'KNOWLEDGE'] }, bonus: { movements: 3 } },
-  { id: 'c3-2', name: 'Kill 1 / Steal 2', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['COURAGE', 'COURAGE', 'COURAGE', 'LEADERSHIP'] }, bonus: { removeEnemyUnits: 1, removeEnemyCoins: 2 } },
-  { id: 'c3-3', name: 'Kill 1 / Steal 1 / Move 1', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['STRENGTH', 'STRENGTH', 'LEADERSHIP'] }, bonus: { removeEnemyUnits: 1, removeEnemyCoins: 1, movements: 1 } },
-  { id: 'c3-4', name: 'Kill 2 / Steal 1', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['STRENGTH', 'COURAGE', 'KNOWLEDGE', 'KNOWLEDGE'] }, bonus: { removeEnemyUnits: 2, removeEnemyCoins: 1 } },
-  { id: 'c3-5', name: 'Steal 1 / Move 2', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['RUSE', 'STRENGTH', 'COURAGE', 'KNOWLEDGE'] }, bonus: { removeEnemyCoins: 1, movements: 2 } },
+  { id: 'c3-2', name: 'Kill 1 / Remove 2 Coins', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['COURAGE', 'COURAGE', 'COURAGE', 'LEADERSHIP'] }, bonus: { removeEnemyUnits: 1, removeEnemyCoins: 2 } },
+  { id: 'c3-3', name: 'Kill 1 / Remove 1 Coin / Move 1', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['STRENGTH', 'STRENGTH', 'LEADERSHIP'] }, bonus: { removeEnemyUnits: 1, removeEnemyCoins: 1, movements: 1 } },
+  { id: 'c3-4', name: 'Kill 2 / Remove 1 Coin', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['STRENGTH', 'COURAGE', 'KNOWLEDGE', 'KNOWLEDGE'] }, bonus: { removeEnemyUnits: 2, removeEnemyCoins: 1 } },
+  { id: 'c3-5', name: 'Remove 1 Coin / Move 2', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['RUSE', 'STRENGTH', 'COURAGE', 'KNOWLEDGE'] }, bonus: { removeEnemyCoins: 1, movements: 2 } },
   { id: 'c3-6', name: 'Kill 1 / Move 2', type: 'PURPLE', chapter: 3, cost: { coins: 0, skills: ['STRENGTH', 'STRENGTH', 'STRENGTH', 'KNOWLEDGE'] }, bonus: { removeEnemyUnits: 1, movements: 2 } },
   { id: 'c3-7', name: 'Gold', type: 'YELLOW', chapter: 3, cost: { coins: 0, skills: ['RUSE', 'RUSE', 'COURAGE'] }, chainsFrom: 'CHEST', bonus: { coins: 5 } },
   { id: 'c3-8', name: 'Gold', type: 'YELLOW', chapter: 3, cost: { coins: 0, skills: ['RUSE', 'LEADERSHIP', 'KNOWLEDGE'] }, bonus: { coins: 5 } },

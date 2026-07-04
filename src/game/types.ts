@@ -51,6 +51,7 @@ export interface Landmark {
   regionId: string;
   cost: SkillSymbol[];
   builtBy: Side | null;
+  isDestroyed?: boolean; // Destroyed landmarks never re-enter the available pool
   description: string;
 }
 

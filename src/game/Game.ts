@@ -104,25 +104,29 @@ export const calculateCardCost = (card: Card, player: PlayerState, cardPool: Rec
 };
 
 export const calculateLandmarkCost = (landmark: Landmark, player: PlayerState) => {
-  let costPlus = player.tiles.includes('t-dwa-2') ? 0 : player.builtLandmarks.length;
+  const costPlus = player.tiles.includes('t-dwa-2') ? 0 : player.builtLandmarks.length;
   const pSkills = [...player.skills], wSkills = [...player.wildSkills], req = [...landmark.cost];
+  const hasElfWild = player.tiles.includes('t-elf-3');
+  let elfWildUsed = false;
   let missing = 0;
-  
+
   for (const s of req) {
       const idx = pSkills.indexOf(s);
       if (idx !== -1) pSkills.splice(idx, 1);
-      else { 
-        const wi = wSkills.findIndex(w => w.includes(s)); 
-        if (wi !== -1) wSkills.splice(wi, 1); 
+      else {
+        const wi = wSkills.findIndex(w => w.includes(s));
+        if (wi !== -1) wSkills.splice(wi, 1);
+        else if (hasElfWild && !elfWildUsed) elfWildUsed = true;
         else missing++;
       }
   }
-  
-  for (let i = 0; i < costPlus; i++) { 
-    if (pSkills.length > 0) pSkills.pop(); 
-    else if (wSkills.length > 0) wSkills.pop(); 
+
+  for (let i = 0; i < costPlus; i++) {
+    if (pSkills.length > 0) pSkills.pop();
+    else if (wSkills.length > 0) wSkills.pop();
+    else if (hasElfWild && !elfWildUsed) elfWildUsed = true;
     else missing++;
-  } 
+  }
   return missing;
 };
 
@@ -138,11 +142,54 @@ const updateAvailableLandmarks = (G: GameState) => {
     });
 
     if (unbuiltAvailable.length < 3) {
-        const notYetAvailable = G.landmarks.filter(l => !G.availableLandmarks.includes(l.id));
+        const notYetAvailable = G.landmarks.filter(l => !G.availableLandmarks.includes(l.id) && !l.isDestroyed);
         const needed = 3 - unbuiltAvailable.length;
         const toAdd = notYetAvailable.slice(0, needed);
         toAdd.forEach(l => G.availableLandmarks.push(l.id));
     }
+};
+
+// The Eagle tile lives in the HOBBIT stack but has race EAGLE, so map it back when returning tiles.
+const raceStackKey = (tile: RaceTile): RaceSymbol => (tile.race === 'EAGLE' ? 'HOBBIT' : tile.race);
+
+const hasPendingActions = (G: GameState) =>
+  !!G.pendingPlacement || G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 ||
+  G.pendingMovementsCount > 0 || !!G.pendingRacePick || G.pendingLandmarkRemoval ||
+  G.pendingDiscardTake || G.pendingGreyRemoval || G.entChoicesCount > 0;
+
+// Extra turns intentionally don't stack: multiple triggers in one turn grant a single extra turn.
+const endTurnOrExtra = (G: GameState, playerSide: Side, events: { endTurn?: () => void }) => {
+  if (hasPendingActions(G)) return;
+  if (G.extraTurn) {
+    G.extraTurn = false;
+    G.log.push(`${playerSide} takes an extra turn!`);
+  } else {
+    events.endTurn?.();
+  }
+};
+
+const applyRaceBonus = (G: GameState, player: PlayerState, race: RaceSymbol) => {
+  const isDuplicate = player.races.includes(race);
+  const uniqueBefore = new Set(player.races.filter(r => r !== 'EAGLE')).size;
+  player.races.push(race);
+  const uniqueAfter = new Set(player.races.filter(r => r !== 'EAGLE')).size;
+
+  if (isDuplicate) {
+    const pool = G.raceTiles[race].splice(0, 2);
+    if (pool.length > 0) {
+      G.pendingRacePick = 'DUPLICATE';
+      G.pendingRaceSelectionPool = pool;
+    }
+  } else if (uniqueAfter === 3 && uniqueBefore < 3) {
+    const pool: RaceTile[] = [];
+    const ownedRaces = Array.from(new Set(player.races.filter(r => r !== 'EAGLE')));
+    ownedRaces.forEach(r => { if (G.raceTiles[r].length > 0) pool.push(G.raceTiles[r].splice(0, 1)[0]); });
+    if (pool.length > 0) {
+      G.pendingRacePick = 'UNIQUE_3';
+      G.pendingRaceSelectionPool = pool;
+    }
+  }
+  if (player.tiles.includes('t-dwa-3')) G.pendingMovementsCount += 2;
 };
 
 const resolveConflict = (region: GameState['map'][string], playerSide: Side, amount: number) => {
@@ -171,7 +218,7 @@ const advanceQuestTrack = (G: GameState, side: Side, amount: number) => {
   if (oldVal < 6 && newVal >= 6) {
     if (!G.pendingPlacement) G.pendingPlacement = Object.keys(G.map);
     G.pendingPlacementCount++;
-    G.pendingPlacementOneAtATime = false;
+    G.pendingPlacementOneAtATime = true;
     G.log.push(`${side} reached Ring space 6: deploy 1 unit`);
   }
   if (oldVal < 9 && newVal >= 9) {
@@ -211,7 +258,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
   },
   moves: {
     takeCard: ({ G, ctx, events }, { rowIndex, colIndex }: { rowIndex: number, colIndex: number }) => {
-      if (G.pendingPlacement || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || G.pendingRacePick || G.pendingLandmarkRemoval) return INVALID_MOVE;
+      if (hasPendingActions(G)) return INVALID_MOVE;
       const pyramidSlot = G.pyramid[rowIndex][colIndex];
       if (!pyramidSlot || pyramidSlot.cardId === null || !isCardAvailable(G.pyramid, rowIndex, colIndex, G.currentChapter)) return INVALID_MOVE;
       const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
@@ -229,28 +276,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
       if (card.bonus?.skills) player.skills.push(...card.bonus.skills);
       if (card.bonus?.wildSkills) player.wildSkills.push(...card.bonus.wildSkills);
       
-      let triggerRaceTile = false;
-      if (card.bonus?.race) {
-          const race = card.bonus.race;
-          const isDuplicate = player.races.includes(race);
-          const uniqueBefore = new Set(player.races.filter(r => r !== 'EAGLE')).size;
-          player.races.push(race);
-          const uniqueAfter = new Set(player.races.filter(r => r !== 'EAGLE')).size;
-
-          if (isDuplicate) {
-              G.pendingRacePick = 'DUPLICATE';
-              G.pendingRaceSelectionPool = G.raceTiles[race].splice(0, 2);
-              triggerRaceTile = true;
-          } else if (uniqueAfter === 3 && uniqueBefore < 3) {
-              G.pendingRacePick = 'UNIQUE_3';
-              const pool: RaceTile[] = [];
-              const ownedRaces = Array.from(new Set(player.races.filter(r => r !== 'EAGLE')));
-              ownedRaces.forEach(r => { if (G.raceTiles[r].length > 0) pool.push(G.raceTiles[r].splice(0, 1)[0]); });
-              G.pendingRaceSelectionPool = pool;
-              triggerRaceTile = true;
-          }
-          if (player.tiles.includes('t-dwa-3')) G.pendingMovementsCount += 2;
-      }
+      if (card.bonus?.race) applyRaceBonus(G, player, card.bonus.race);
       if (card.bonus?.quest) {
           advanceQuestTrack(G, playerSide, card.bonus.quest);
       }
@@ -282,21 +308,17 @@ export const DuelForMiddleEarth: Game<GameState> = {
       }
       if (card.bonus?.removeEnemyUnits) G.pendingRemovalCount += card.bonus.removeEnemyUnits;
       if (card.bonus?.movements) G.pendingMovementsCount += card.bonus.movements;
-      if (card.type === 'BLUE' && player.tiles.includes('t-hob-1')) { 
-          G.pendingPlacement = Object.keys(G.map);
-          G.pendingPlacementCount++; 
-          G.pendingPlacementOneAtATime = false;
+      if (card.type === 'BLUE' && player.tiles.includes('t-hob-1')) {
+          if (!G.pendingPlacement) G.pendingPlacement = Object.keys(G.map);
+          G.pendingPlacementCount++;
+          G.pendingPlacementOneAtATime = true;
       }
 
-      const hasFollowUp = G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || triggerRaceTile || G.pendingLandmarkRemoval;
-      if (!hasFollowUp) {
-          if (G.extraTurn) { G.extraTurn = false; G.log.push(`${playerSide} extra turn!`); }
-          else events.endTurn();
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
 
     discardCard: ({ G, ctx, events }, { rowIndex, colIndex }: { rowIndex: number, colIndex: number }) => {
-      if (G.pendingPlacement || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || G.pendingRacePick || G.pendingLandmarkRemoval) return INVALID_MOVE;
+      if (hasPendingActions(G)) return INVALID_MOVE;
       const pyramidSlot = G.pyramid[rowIndex][colIndex];
       if (!pyramidSlot || pyramidSlot.cardId === null || !isCardAvailable(G.pyramid, rowIndex, colIndex, G.currentChapter)) return INVALID_MOVE;
       const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
@@ -309,12 +331,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
         G.pyramid[rowIndex - 1].forEach((p, i) => { if (p.cardId && !p.isFaceUp && isCardAvailable(G.pyramid, rowIndex-1, i, G.currentChapter)) p.isFaceUp = true; });
       }
       checkChapterEnd(G);
-      if (G.extraTurn) {
-          G.extraTurn = false;
-          G.log.push(`${playerSide} takes an extra turn!`);
-      } else {
-          events.endTurn();
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
 
     selectRaceTile: ({ G, ctx, events }, tileId: string) => {
@@ -323,9 +340,9 @@ export const DuelForMiddleEarth: Game<GameState> = {
       const tileIdx = G.pendingRaceSelectionPool.findIndex(t => t.id === tileId);
       if (tileIdx === -1) return INVALID_MOVE;
       const tile = G.pendingRaceSelectionPool.splice(tileIdx, 1)[0];
-      
+
       // Return non-selected to top
-      G.pendingRaceSelectionPool.reverse().forEach(t => { G.raceTiles[t.race].unshift(t); });
+      G.pendingRaceSelectionPool.reverse().forEach(t => { G.raceTiles[raceStackKey(t)].unshift(t); });
       G.pendingRaceSelectionPool = [];
       G.pendingRacePick = null;
       player.tiles.push(tile.id);
@@ -337,15 +354,11 @@ export const DuelForMiddleEarth: Game<GameState> = {
               case 't-ent-2': if (G.landmarks.some(l => l.builtBy !== null && l.builtBy !== playerSide)) G.pendingLandmarkRemoval = true; break;
               case 't-wiz-1': advanceQuestTrack(G, playerSide, 2); break;
               case 't-wiz-2': if (G.discardPile.length > 0) G.pendingDiscardTake = true; break;
-              case 't-wiz-3': G.pendingPlacement = Object.keys(G.map); G.pendingPlacementCount = 2; G.pendingPlacementOneAtATime = true; break;
+              case 't-wiz-3': G.pendingPlacement = Object.keys(G.map); G.pendingPlacementCount += 2; G.pendingPlacementOneAtATime = true; break;
               case 't-ent-3': G.entChoicesCount = 3; break;
           }
       }
-      const hasFollowUp = G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || G.entChoicesCount > 0 || G.pendingDiscardTake || G.pendingLandmarkRemoval;
-      if (!hasFollowUp) {
-          if (G.extraTurn) { G.extraTurn = false; G.log.push(`${playerSide} extra turn!`); }
-          else events.endTurn();
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
 
     placeUnit: ({ G, ctx, events }, regionId: string) => {
@@ -380,23 +393,15 @@ export const DuelForMiddleEarth: Game<GameState> = {
         G.pendingPlacement = null;
       }
 
-      const hasFollowUp = G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || !!G.pendingRacePick || G.pendingDiscardTake || G.pendingGreyRemoval || G.entChoicesCount > 0 || G.pendingLandmarkRemoval;
-
-      if (!hasFollowUp) {
-        if (G.extraTurn) {
-            G.extraTurn = false;
-            G.log.push(`${playerSide} takes an extra turn!`);
-        } else {
-            events.endTurn();
-        }
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
 
     buildLandmark: ({ G, ctx, events }, landmarkId: string) => {
-      if (G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || G.pendingRacePick || G.pendingLandmarkRemoval) return INVALID_MOVE;
+      if (hasPendingActions(G)) return INVALID_MOVE;
       if (!G.availableLandmarks.includes(landmarkId)) return INVALID_MOVE;
 
       const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
+      const enemySide = playerSide === 'FELLOWSHIP' ? 'SAURON' : 'FELLOWSHIP';
       const player = G.players[playerSide];
       const landmark = G.landmarks.find(l => l.id === landmarkId && l.builtBy === null);
       if (!landmark) return INVALID_MOVE;
@@ -413,66 +418,46 @@ export const DuelForMiddleEarth: Game<GameState> = {
       if (player.tiles.includes('t-dwa-1')) G.extraTurn = true;
       G.log.push(`${playerSide} built ${landmark.name}`);
 
-      let follow = false;
       switch(landmark.id) {
-          case 'l-barad-dur': if (G.discardPile.length > 0) { G.pendingDiscardTake = true; follow = true; } break;
+          case 'l-barad-dur': if (G.discardPile.length > 0) G.pendingDiscardTake = true; break;
           case 'l-minas-tirith': resolveConflict(G.map.GONDOR, playerSide, 1); advanceQuestTrack(G, playerSide, 2); break;
-          case 'l-erebor': player.coins += 5; G.pendingMovementsCount++; follow = true; break;
-          case 'l-isengard': advanceQuestTrack(G, playerSide, 1); G.pendingGreyRemoval = true; follow = true; break;
+          case 'l-erebor': player.coins += 5; G.pendingMovementsCount++; break;
+          case 'l-isengard': advanceQuestTrack(G, playerSide, 1); if (G.players[enemySide].cards.some(cId => G.cardPool[cId]?.type === 'GREY')) G.pendingGreyRemoval = true; break;
           case 'l-helms-deep': resolveConflict(G.map.ROHAN, playerSide, 3); break;
-          case 'l-bree': resolveConflict(G.map.ARNOR, playerSide, 2); G.pendingMovementsCount += 2; follow = true; break;
-          case 'l-grey-havens': G.pendingRacePick = 'GREY_HAVENS_CHOOSE_RACE'; follow = true; break;
+          case 'l-bree': resolveConflict(G.map.ARNOR, playerSide, 2); G.pendingMovementsCount += 2; break;
+          case 'l-grey-havens': if (Object.values(G.raceTiles).some(stack => stack.length > 0)) G.pendingRacePick = 'GREY_HAVENS_CHOOSE_RACE'; break;
       }
-      if (G.pendingLandmarkRemoval) follow = true;
-      if (!follow) {
-          if (G.extraTurn) {
-              G.extraTurn = false;
-              G.log.push(`${playerSide} takes an extra turn!`);
-          } else {
-              events.endTurn();
-          }
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
 
     greyHavensChooseRace: ({ G }, race: RaceSymbol) => {
         if (G.pendingRacePick !== 'GREY_HAVENS_CHOOSE_RACE') return INVALID_MOVE;
+        if (!G.raceTiles[race] || G.raceTiles[race].length === 0) return INVALID_MOVE;
         G.pendingRaceSelectionPool = G.raceTiles[race].splice(0, 2);
         G.pendingRacePick = 'GREY_HAVENS_PICK_TILE';
     },
 
     entChoice: ({ G, ctx, events }, choice: 'KILL' | 'STEAL' | 'MOVE') => {
         if (G.entChoicesCount <= 0) return INVALID_MOVE;
-        const enemySide = ctx.currentPlayer === '0' ? 'FELLOWSHIP' : 'SAURON';
+        const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
+        const enemySide = playerSide === 'FELLOWSHIP' ? 'SAURON' : 'FELLOWSHIP';
         if (choice === 'KILL') G.pendingRemovalCount++;
         else if (choice === 'STEAL') G.players[enemySide].coins = Math.max(0, G.players[enemySide].coins - 1);
         else G.pendingMovementsCount++;
         G.entChoicesCount--;
-        if (G.entChoicesCount === 0 && G.pendingRemovalCount === 0 && G.pendingMovementsCount === 0) {
-            const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
-            if (G.extraTurn) {
-                G.extraTurn = false;
-                G.log.push(`${playerSide} takes an extra turn!`);
-            } else {
-                events.endTurn();
-            }
-        }
+        endTurnOrExtra(G, playerSide, events);
     },
 
     removeUnit: ({ G, ctx, events }, { regionId, side }: { regionId: string, side: Side }) => {
       if (G.pendingRemovalCount <= 0) return INVALID_MOVE;
+      const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
+      const enemySide = playerSide === 'FELLOWSHIP' ? 'SAURON' : 'FELLOWSHIP';
+      if (side !== enemySide) return INVALID_MOVE;
       const region = G.map[regionId];
       if (!region || region.units[side] <= 0) return INVALID_MOVE;
       region.units[side]--;
       G.pendingRemovalCount--;
-      if (G.pendingRemovalCount === 0 && G.pendingMovementsCount === 0 && G.entChoicesCount === 0 && !G.pendingLandmarkRemoval) {
-        const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
-        if (G.extraTurn) {
-            G.extraTurn = false;
-            G.log.push(`${playerSide} takes an extra turn!`);
-        } else {
-            events.endTurn();
-        }
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
 
     moveUnit: ({ G, ctx, events }, { fromRegionId, toRegionId }: { fromRegionId: string, toRegionId: string }) => {
@@ -484,14 +469,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
       const enemySide = playerSide === 'FELLOWSHIP' ? 'SAURON' : 'FELLOWSHIP';
       if (to.units[enemySide] > 0) to.units[enemySide]--; else to.units[playerSide]++;
       G.pendingMovementsCount--;
-      if (G.pendingMovementsCount === 0 && G.pendingRemovalCount === 0 && G.entChoicesCount === 0 && !G.pendingLandmarkRemoval) {
-        if (G.extraTurn) {
-            G.extraTurn = false;
-            G.log.push(`${playerSide} takes an extra turn!`);
-        } else {
-            events.endTurn();
-        }
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
 
     takeDiscardCard: ({ G, ctx, events }, cardId: string) => {
@@ -507,29 +485,8 @@ export const DuelForMiddleEarth: Game<GameState> = {
         if (card.bonus?.coins) player.coins += card.bonus.coins;
         if (card.bonus?.skills) player.skills.push(...card.bonus.skills);
         if (card.bonus?.wildSkills) player.wildSkills.push(...card.bonus.wildSkills);
-        
-        let triggerRaceTile = false;
-        if (card.bonus?.race) {
-            const race = card.bonus.race;
-            const isDuplicate = player.races.includes(race);
-            const uniqueBefore = new Set(player.races.filter(r => r !== 'EAGLE')).size;
-            player.races.push(race);
-            const uniqueAfter = new Set(player.races.filter(r => r !== 'EAGLE')).size;
 
-            if (isDuplicate) {
-                G.pendingRacePick = 'DUPLICATE';
-                G.pendingRaceSelectionPool = G.raceTiles[race].splice(0, 2);
-                triggerRaceTile = true;
-            } else if (uniqueAfter === 3 && uniqueBefore < 3) {
-                G.pendingRacePick = 'UNIQUE_3';
-                const pool: RaceTile[] = [];
-                const ownedRaces = Array.from(new Set(player.races.filter(r => r !== 'EAGLE')));
-                ownedRaces.forEach(r => { if (G.raceTiles[r].length > 0) pool.push(G.raceTiles[r].splice(0, 1)[0]); });
-                G.pendingRaceSelectionPool = pool;
-                triggerRaceTile = true;
-            }
-            if (player.tiles.includes('t-dwa-3')) G.pendingMovementsCount += 2;
-        }
+        if (card.bonus?.race) applyRaceBonus(G, player, card.bonus.race);
         if (card.bonus?.quest) {
             advanceQuestTrack(G, playerSide, card.bonus.quest);
         }
@@ -557,17 +514,13 @@ export const DuelForMiddleEarth: Game<GameState> = {
         }
         if (card.bonus?.removeEnemyUnits) G.pendingRemovalCount += card.bonus.removeEnemyUnits;
         if (card.bonus?.movements) G.pendingMovementsCount += card.bonus.movements;
-        if (card.type === 'BLUE' && player.tiles.includes('t-hob-1')) { 
-            G.pendingPlacement = Object.keys(G.map);
-            G.pendingPlacementCount++; 
-            G.pendingPlacementOneAtATime = false;
+        if (card.type === 'BLUE' && player.tiles.includes('t-hob-1')) {
+            if (!G.pendingPlacement) G.pendingPlacement = Object.keys(G.map);
+            G.pendingPlacementCount++;
+            G.pendingPlacementOneAtATime = true;
         }
 
-        const hasFollowUp = G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || triggerRaceTile || G.pendingLandmarkRemoval || G.pendingGreyRemoval || G.entChoicesCount > 0;
-        if (!hasFollowUp) {
-            if (G.extraTurn) { G.extraTurn = false; G.log.push(`${playerSide} extra turn!`); }
-            else events.endTurn();
-        }
+        endTurnOrExtra(G, playerSide, events);
     },
 
     removeGreyCard: ({ G, ctx, events }, cardId: string) => {
@@ -603,14 +556,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
         G.discardPile.push(cardId);
         G.pendingGreyRemoval = false;
         G.log.push(`${playerSide} removed ${card.name} from ${enemySide}`);
-        if (G.pendingPlacementCount === 0 && G.pendingRemovalCount === 0 && G.pendingMovementsCount === 0 && !G.pendingRacePick && !G.pendingLandmarkRemoval && !G.pendingDiscardTake && G.entChoicesCount === 0) {
-            if (G.extraTurn) {
-                G.extraTurn = false;
-                G.log.push(`${playerSide} takes an extra turn!`);
-            } else {
-                events.endTurn();
-            }
-        }
+        endTurnOrExtra(G, playerSide, events);
     },
 
      removeLandmark: ({ G, ctx, events }, landmarkId: string) => {
@@ -619,8 +565,9 @@ export const DuelForMiddleEarth: Game<GameState> = {
          const enemySide = playerSide === 'FELLOWSHIP' ? 'SAURON' : 'FELLOWSHIP';
          const landmark = G.landmarks.find(l => l.id === landmarkId);
          if (!landmark || landmark.builtBy !== enemySide) return INVALID_MOVE;
-         
+
           landmark.builtBy = null;
+          landmark.isDestroyed = true;
           const availableIdx = G.availableLandmarks.indexOf(landmarkId);
           if (availableIdx !== -1) G.availableLandmarks.splice(availableIdx, 1);
           const player = G.players[enemySide];
@@ -629,28 +576,19 @@ export const DuelForMiddleEarth: Game<GameState> = {
           G.map[landmark.regionId].hasFortress[enemySide] = false;
          G.pendingLandmarkRemoval = false;
          G.log.push(`${playerSide} removed ${enemySide} landmark: ${landmark.name}`);
-         
-         if (G.pendingPlacementCount === 0 && G.pendingRemovalCount === 0 && G.pendingMovementsCount === 0 && !G.pendingRacePick && !G.pendingDiscardTake && !G.pendingGreyRemoval && G.entChoicesCount === 0) {
-             if (G.extraTurn) {
-                 G.extraTurn = false;
-                 G.log.push(`${playerSide} takes an extra turn!`);
-             } else {
-                 events.endTurn();
-             }
-         }
+         endTurnOrExtra(G, playerSide, events);
      },
 
     skipPendingActions: ({ G, ctx, events }) => {
+      if (!hasPendingActions(G)) return INVALID_MOVE;
+      // Return un-picked race tiles to the top of their stacks so they aren't lost
+      G.pendingRaceSelectionPool.reverse().forEach(t => { G.raceTiles[raceStackKey(t)].unshift(t); });
+      G.pendingRaceSelectionPool = [];
       G.pendingPlacement = null; G.pendingPlacementCount = 0; G.pendingPlacementOneAtATime = false; G.pendingRemovalCount = 0;
       G.pendingMovementsCount = 0; G.entChoicesCount = 0; G.pendingRacePick = null; G.pendingLandmarkRemoval = false;
       G.pendingGreyRemoval = false; G.pendingDiscardTake = false;
       const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
-      if (G.extraTurn) {
-          G.extraTurn = false;
-          G.log.push(`${playerSide} takes an extra turn!`);
-      } else {
-          events.endTurn();
-      }
+      endTurnOrExtra(G, playerSide, events);
     },
   },
 
@@ -660,7 +598,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
     if (G.questTrack.sauron >= 14) return { winner: 'SAURON', reason: 'Quest of the Ring' };
     for (const side of ['FELLOWSHIP', 'SAURON'] as Side[]) {
       const player = G.players[side];
-      let races = new Set(player.races);
+      const races = new Set(player.races);
       if (player.tiles.includes('t-hob-3')) races.add('EAGLE');
       if (races.size >= 6) return { winner: side, reason: 'Support of the Races' };
     }
@@ -672,8 +610,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
     // End of Chapter 3 with no cards remaining: determine winner by regional presence
     // Only trigger after all pending actions from the last card are resolved
     if (G.currentChapter === 3 && G.pyramid.every(row => row.every(slot => slot.cardId === null))) {
-      const hasPending = G.pendingPlacement || G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 || G.pendingMovementsCount > 0 || G.pendingRacePick || G.pendingDiscardTake || G.pendingGreyRemoval || G.pendingLandmarkRemoval || G.entChoicesCount > 0;
-      if (!hasPending) {
+      if (!hasPendingActions(G)) {
         const fellowshipRegions = Object.values(G.map).filter(r => r.units.FELLOWSHIP > 0 || r.hasFortress.FELLOWSHIP).length;
         const sauronRegions = Object.values(G.map).filter(r => r.units.SAURON > 0 || r.hasFortress.SAURON).length;
         if (fellowshipRegions > sauronRegions) return { winner: 'FELLOWSHIP', reason: 'Regional Presence' };
