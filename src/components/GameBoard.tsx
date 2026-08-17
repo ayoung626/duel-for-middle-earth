@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { GameState, RaceSymbol, SkillSymbol, Side, Landmark, Card } from '@/game/types';
 import { clsx } from 'clsx';
-import { calculateCardCost, isCardAvailable, canAffordLandmark, calculateLandmarkCost } from '@/game/Game';
+import { calculateCardCost, isCardAvailable, canAffordLandmark, calculateLandmarkCost, getVictoryRaces } from '@/game/Game';
 import { 
   TowerControl as Tower, Castle, Coins, Shield, Sword, Anchor, Mountain, Map as MapIcon, Trees, Skull,
   Ship, Bug, PawPrint, TreePine, Leaf, FlaskConical, Hammer, Volume2, Globe, Sprout, Feather,
@@ -253,7 +253,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves, undo }) => 
     const p = G.players[side];
     const chains = Array.from(new Set(p.cards.map(cId => G.cardPool[cId]?.chainingSymbol).filter(Boolean)));
     const regionsPresent = Object.values(G.map).filter(r => r.units[side] > 0 || r.hasFortress[side]).length;
-    const distinctRacesCount = new Set(p.races).size;
+    const distinctRacesCount = getVictoryRaces(p).size;
     const isActive = currentPlayerSide === side;
 
     return (

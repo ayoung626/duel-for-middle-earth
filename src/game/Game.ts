@@ -152,6 +152,12 @@ const updateAvailableLandmarks = (G: GameState) => {
 // The Eagle tile lives in the HOBBIT stack but has race EAGLE, so map it back when returning tiles.
 const raceStackKey = (tile: RaceTile): RaceSymbol => (tile.race === 'EAGLE' ? 'HOBBIT' : tile.race);
 
+export const getVictoryRaces = (player: PlayerState): Set<RaceSymbol> => {
+  const races = new Set(player.races);
+  if (player.tiles.includes('t-hob-3')) races.add('EAGLE');
+  return races;
+};
+
 const hasPendingActions = (G: GameState) =>
   !!G.pendingPlacement || G.pendingPlacementCount > 0 || G.pendingRemovalCount > 0 ||
   G.pendingMovementsCount > 0 || !!G.pendingRacePick || G.pendingLandmarkRemoval ||
@@ -598,9 +604,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
     if (G.questTrack.sauron >= 14) return { winner: 'SAURON', reason: 'Quest of the Ring' };
     for (const side of ['FELLOWSHIP', 'SAURON'] as Side[]) {
       const player = G.players[side];
-      const races = new Set(player.races);
-      if (player.tiles.includes('t-hob-3')) races.add('EAGLE');
-      if (races.size >= 6) return { winner: side, reason: 'Support of the Races' };
+      if (getVictoryRaces(player).size >= 6) return { winner: side, reason: 'Support of the Races' };
     }
     if (G.map) {
       for (const side of ['FELLOWSHIP', 'SAURON'] as Side[]) {
