@@ -165,6 +165,10 @@ const hasPendingActions = (G: GameState) =>
 
 // Extra turns intentionally don't stack: multiple triggers in one turn grant a single extra turn.
 const endTurnOrExtra = (G: GameState, playerSide: Side, events: { endTurn?: () => void }) => {
+  const enemySide = playerSide === 'FELLOWSHIP' ? 'SAURON' : 'FELLOWSHIP';
+  if (!Object.values(G.map).some(region => region.units[enemySide] > 0)) {
+    G.pendingRemovalCount = 0;
+  }
   if (hasPendingActions(G)) return;
   if (G.extraTurn) {
     G.extraTurn = false;
@@ -265,7 +269,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
   moves: {
     takeCard: ({ G, ctx, events }, { rowIndex, colIndex }: { rowIndex: number, colIndex: number }) => {
       if (hasPendingActions(G)) return INVALID_MOVE;
-      const pyramidSlot = G.pyramid[rowIndex][colIndex];
+      const pyramidSlot = G.pyramid[rowIndex]?.[colIndex];
       if (!pyramidSlot || pyramidSlot.cardId === null || !isCardAvailable(G.pyramid, rowIndex, colIndex, G.currentChapter)) return INVALID_MOVE;
       const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
       const player = G.players[playerSide];
@@ -325,7 +329,7 @@ export const DuelForMiddleEarth: Game<GameState> = {
 
     discardCard: ({ G, ctx, events }, { rowIndex, colIndex }: { rowIndex: number, colIndex: number }) => {
       if (hasPendingActions(G)) return INVALID_MOVE;
-      const pyramidSlot = G.pyramid[rowIndex][colIndex];
+      const pyramidSlot = G.pyramid[rowIndex]?.[colIndex];
       if (!pyramidSlot || pyramidSlot.cardId === null || !isCardAvailable(G.pyramid, rowIndex, colIndex, G.currentChapter)) return INVALID_MOVE;
       const playerSide = ctx.currentPlayer === '0' ? 'SAURON' : 'FELLOWSHIP';
       const gain = G.currentChapter * (G.players[playerSide].tiles.includes('t-hum-1') ? 2 : 1);

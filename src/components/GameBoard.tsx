@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
+import type { BoardProps } from 'boardgame.io/react';
 import { GameState, RaceSymbol, SkillSymbol, Side, Landmark, Card } from '@/game/types';
 import { clsx } from 'clsx';
 import { calculateCardCost, isCardAvailable, canAffordLandmark, calculateLandmarkCost, getVictoryRaces } from '@/game/Game';
 import { 
-  TowerControl as Tower, Castle, Coins, Shield, Sword, Anchor, Mountain, Map as MapIcon, Trees, Skull,
-  Ship, Bug, PawPrint, TreePine, Leaf, FlaskConical, Hammer, Volume2, Globe, Sprout, Feather,
-  Heart, Hand, VenetianMask, BookOpen, Crown, ArrowRight, Target, Backpack, Fish, Anvil, Music, Soup, Magnet, Archive, Flame, Tent, Axe, ScrollText, Clover, Circle
+  TowerControl as Tower, Castle, Coins, Shield, Sword, Skull,
+  Ship, TreePine, Leaf, FlaskConical, Hammer, Globe, Sprout, Feather,
+  Heart, Hand, VenetianMask, BookOpen, Crown, ArrowRight, Target, Backpack, Fish, Anvil, Music, Soup, Magnet, Archive, Flame, Tent, Axe, ScrollText, Clover
 } from 'lucide-react';
 import { FaRing, FaMale, FaUndo, FaDragon, FaHorse } from 'react-icons/fa';
 import { GiSmokingPipe, GiVisoredHelm } from 'react-icons/gi';
@@ -35,13 +36,7 @@ const MAP_CONNECTIONS: [string, string][] = [
   ['GONDOR', 'MORDOR']
 ];
 
-interface GameBoardProps {
-  G: GameState;
-  ctx: any;
-  moves: any;
-  playerID: string | null;
-  undo: () => void;
-}
+type GameBoardProps = BoardProps<GameState>;
 
 const getCardColorClass = (type: string) => {
   switch (type) {
@@ -354,15 +349,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves, undo }) => 
                 </div>
               );
             })}
-            {p.wildSkills.length > 0 && (
-              <div className="flex gap-0.5 px-1 py-0.5 rounded border border-purple-500 bg-purple-900/30">
-                {p.wildSkills.map((w, wi) => (
-                  <div key={`pw${wi}`} className="bg-gradient-to-r from-purple-400 to-pink-400 rounded-full w-5 h-5 flex items-center justify-center shadow-inner border border-purple-500" title={`Wild: ${w.join('/')}`}>
-                    <span className="text-[8px] font-black text-white">?</span>
-                  </div>
-                ))}
-              </div>
-            )}
             {p.cards.length === 0 && <span className="text-[6px] text-stone-500 uppercase font-black m-auto tracking-widest">Skills</span>}
          </div>
       </div>
@@ -539,7 +525,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({ G, ctx, moves, undo }) => 
                  const l = G.landmarks.find(landmark => landmark.id === id);
                  if (!l || l.builtBy !== null) return null;
                  
-                 const cost = calculateLandmarkCost(l, G.players[currentPlayerSide]);
                  const canAfford = canAffordLandmark(l, G.players[currentPlayerSide]);
 
                  return (
